@@ -5,10 +5,14 @@ from typing import Any
 
 
 def apply_merge_patch(target: Any, patch: Any) -> Any:
-    """Apply RFC 7396 without mutating the caller's observation."""
+    """Apply RFC 7396 without mutating the caller's observation.
+
+    Only the objects along patched paths are copied; untouched subtrees are
+    shared with ``target``, which is never modified.
+    """
     if not isinstance(patch, dict):
         return deepcopy(patch)
-    result = deepcopy(target) if isinstance(target, dict) else {}
+    result = dict(target) if isinstance(target, dict) else {}
     for key, value in patch.items():
         if value is None:
             result.pop(key, None)
@@ -25,9 +29,14 @@ class ObservationReplica:
         self.observation: dict[str, Any] = {}
 
     def replace(self, sequence: int, observation: dict[str, Any]) -> dict[str, Any]:
+        """Store a full observation and return an independent copy for the agent.
+
+        One copy is enough: the replica keeps its own, and the agent receives
+        the caller's freshly decoded object, so neither can alter the other.
+        """
         self.sequence = sequence
         self.observation = deepcopy(observation)
-        return deepcopy(self.observation)
+        return observation
 
     def apply(self, sequence: int, previous_sequence: int, patch: dict[str, Any]) -> dict[str, Any]:
         if previous_sequence != self.sequence:
