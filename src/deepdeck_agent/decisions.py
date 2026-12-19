@@ -98,6 +98,14 @@ class Decision:
         return str(self.raw.get("kind") or "")
 
     @property
+    def deadline_unix_ms(self) -> int | None:
+        """When the client stops waiting for this answer (the Engine then applies its default)."""
+        value = self.raw.get("deadlineUnixMs")
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        return int(value)
+
+    @property
     def choice(self) -> dict[str, Any] | None:
         value = self.raw.get("choice")
         return value if isinstance(value, dict) else None

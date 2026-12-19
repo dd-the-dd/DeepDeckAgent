@@ -124,10 +124,7 @@ class AgentClient:
         else:
             observation = replica.apply(update.sequence, update.previous_sequence, update.patch)
         game = await self._notify_state(request.context_id, request.player_id, observation)
-        decision_payload = dict(request.decision)
-        if request.clock is not None:
-            decision_payload["clock"] = request.clock.model_dump(by_alias=True, exclude_none=True)
-        decision = Decision(request.request_id, request.player_id, decision_payload, game)
+        decision = Decision(request.request_id, request.player_id, decision_payload(request), game)
         remaining = max(0.001, request.deadline_unix_ms / 1000 - time.time())
         response = await asyncio.wait_for(self.agent.make_decision(decision), timeout=remaining)
         if not isinstance(response, DecisionResponse):
@@ -229,3 +226,13 @@ class AgentClient:
                 self.registration = None
                 self._socket = None
                 await asyncio.sleep(retry_seconds)
+
+
+def decision_payload(request: DecisionRequest) -> dict[str, Any]:
+    """The decision the agent sees: the Engine's question, its clock, and the deadline past which
+    the client stops waiting for the agent (the Engine then applies its default)."""
+    payload = dict(request.decision)
+    if request.clock is not None:
+        payload["clock"] = request.clock.model_dump(by_alias=True, exclude_none=True)
+    payload["deadlineUnixMs"] = request.deadline_unix_ms
+    return payload
