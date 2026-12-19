@@ -29,6 +29,8 @@ class TimeoutCategory(str, Enum):
     STANDARD = "standard"
     EXTENDED = "extended"
     OFFLINE = "offline"
+    # Research runs: up to twenty minutes per decision (Engine 1 200 000 ms).
+    RESEARCH = "research"
 
 
 class GameSharing(str, Enum):

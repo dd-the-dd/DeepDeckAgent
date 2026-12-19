@@ -4,7 +4,15 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from deepdeck_agent.protocol import AgentManifest, DecisionRequest
+from deepdeck_agent.client import AgentClient
+from deepdeck_agent.protocol import (
+    AgentManifest,
+    DecisionRequest,
+    GameSharing,
+    ObservationStream,
+    RegistrationAccepted,
+    TimeoutCategory,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "agent_manifest_v1_maximal.json"
 
@@ -97,3 +105,36 @@ def test_the_agent_sees_the_deadline_of_its_answer() -> None:
     decision = Decision("decision-1", "player-1", decision_payload(request), Game({}, "player-1"))
     assert decision.deadline_unix_ms == 12_000
     assert Decision("d", "p", {}, Game({}, "p")).deadline_unix_ms is None
+
+
+def test_an_agent_may_declare_and_register_the_research_time_control() -> None:
+    payload = maximal_manifest_payload()
+    payload["compatibility"]["timeControls"] = ["research"]  # type: ignore[index]
+    payload["compatibility"]["gameSharing"] = ["public-replay"]  # type: ignore[index]
+    manifest = AgentManifest.model_validate(payload)
+    assert manifest.compatibility.time_controls == [TimeoutCategory.RESEARCH]
+
+    client = AgentClient(
+        "ws://127.0.0.1:1/agents",
+        manifest,
+        agent=object(),  # type: ignore[arg-type]
+        observation_stream=ObservationStream.FULL,
+        timeout_category=TimeoutCategory.RESEARCH,
+        game_sharing=GameSharing.PUBLIC_REPLAY,
+    )
+    assert client.timeout_category.value == "research"
+
+    accepted = RegistrationAccepted.model_validate(
+        {
+            "type": "registrationAccepted",
+            "protocolVersion": "mtg-agent/v1",
+            "agentId": manifest.agent_id,
+            "controllerId": f"agent:{manifest.agent_id}",
+            "observationStream": "full-observation-stream",
+            "timeoutCategory": "research",
+            "decisionTimeoutMs": 1_200_000,
+            "startingAnalysisTimeoutMs": 6_000_000,
+            "gameSharing": "public-replay",
+        }
+    )
+    assert accepted.timeout_category is TimeoutCategory.RESEARCH
