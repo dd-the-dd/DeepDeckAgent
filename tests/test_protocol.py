@@ -73,3 +73,27 @@ def test_decision_request_accepts_engine_authoritative_clock() -> None:
 
     assert request.clock is not None
     assert request.clock.delay_ms == 250
+
+
+def test_the_agent_sees_the_deadline_of_its_answer() -> None:
+    from deepdeck_agent.client import decision_payload
+    from deepdeck_agent.decisions import Decision
+    from deepdeck_agent.views import Game
+
+    request = DecisionRequest.model_validate(
+        {
+            "type": "decisionRequested",
+            "schemaVersion": "mtg-agent/v1",
+            "observationSchemaVersion": "mtg-player-observation/v1",
+            "requestId": "decision-1",
+            "contextId": "game-1",
+            "playerId": "player-1",
+            "deadlineUnixMs": 12_000,
+            "observationUpdate": {"kind": "fullObservation", "sequence": 1, "observation": {}},
+            "decision": {"id": "decision-1", "options": []},
+        }
+    )
+
+    decision = Decision("decision-1", "player-1", decision_payload(request), Game({}, "player-1"))
+    assert decision.deadline_unix_ms == 12_000
+    assert Decision("d", "p", {}, Game({}, "p")).deadline_unix_ms is None
