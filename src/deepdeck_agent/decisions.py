@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -85,9 +86,22 @@ DecisionResult = Action | DecisionResponse | str
 
 
 class Decision:
-    """One engine question plus small helpers for inspecting its legal answers."""
+    """One engine question plus small helpers for inspecting its legal answers.
 
-    def __init__(self, request_id: str, player_id: str, raw: dict[str, Any], game: Game) -> None:
+    With the `priorityProposals` capability, a priority decision comes with the pass alone
+    (`deferred`): the agent answers it with the pass, or asks for one card's actions (`open`) or
+    for every action (`list_all`), then chooses among `actions` as usual.
+    """
+
+    def __init__(
+        self,
+        request_id: str,
+        player_id: str,
+        raw: dict[str, Any],
+        game: Game,
+        propose: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+    ) -> None:
+        self._propose = propose
         self.request_id = request_id
         self.player_id = player_id
         self.raw = raw
@@ -96,6 +110,33 @@ class Decision:
     @property
     def kind(self) -> str:
         return str(self.raw.get("kind") or "")
+
+    @property
+    def deferred(self) -> bool:
+        """Whether legal actions exist that `actions` does not show."""
+        return self._propose is not None and self.raw.get("optionsDeferred") is True
+
+    async def open(self, card_instance_id: str) -> bool:
+        """Replace `actions` by the pass and what this card offers; False when it offers nothing.
+
+        The server ends this after a few refusals or rounds: `actions` is then the usual full list
+        and `deferred` is False.
+        """
+        if not self.deferred:
+            return any(a.card_instance_id == card_instance_id for a in self.actions)
+        await self._ask({"proposal": "open", "cardInstanceId": card_instance_id})
+        if self.deferred:
+            return self.raw.get("openedCardInstanceId") == card_instance_id
+        return any(a.card_instance_id == card_instance_id for a in self.actions)
+
+    async def list_all(self) -> None:
+        """Replace `actions` by every legal action."""
+        if self.deferred:
+            await self._ask({"proposal": "all"})
+
+    async def _ask(self, proposal: dict[str, Any]) -> None:
+        assert self._propose is not None
+        self.raw = await self._propose(proposal)
 
     @property
     def deadline_unix_ms(self) -> int | None:

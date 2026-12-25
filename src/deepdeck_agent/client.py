@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -22,6 +23,7 @@ from .protocol import (
     GameEventRequest,
     GameSharing,
     ObservationStream,
+    ObservationUnchanged,
     RegistrationAccepted,
     StartingSituationRequest,
     TimeoutCategory,
@@ -70,6 +72,7 @@ class AgentClient:
         self._known_decks: dict[str, list[dict[str, Any]]] = {}
         self._started_contexts: set[str] = set()
         self._ended_contexts: set[str] = set()
+        self._held: deque[dict[str, Any]] = deque()
 
     @property
     def controller_id(self) -> str | None:
@@ -115,16 +118,53 @@ class AgentClient:
             await self.agent.on_game_end(outcome)
         return game
 
-    async def _decision(self, payload: dict[str, Any]) -> None:
-        request = DecisionRequest.model_validate(payload)
+    def _observe(self, request: DecisionRequest) -> dict[str, Any]:
         replica = self._replicas.setdefault(request.context_id, ObservationReplica())
         update = request.observation_update
         if isinstance(update, FullObservation):
-            observation = replica.replace(update.sequence, update.observation)
-        else:
-            observation = replica.apply(update.sequence, update.previous_sequence, update.patch)
+            return replica.replace(update.sequence, update.observation)
+        if isinstance(update, ObservationUnchanged):
+            return replica.observation
+        return replica.apply(update.sequence, update.previous_sequence, update.patch)
+
+    async def _next_round(self, request: DecisionRequest) -> DecisionRequest:
+        """The next round of this priority decision; what comes in between waits its turn."""
+        if self._socket is None:
+            raise RuntimeError("agent is not connected")
+        while True:
+            payload = json.loads(await self._socket.recv())
+            asked = payload.get("decision")
+            if (
+                payload.get("type") == "decisionRequested"
+                and payload.get("contextId") == request.context_id
+                and isinstance(asked, dict)
+                and asked.get("id") == request.decision.get("id")
+            ):
+                return DecisionRequest.model_validate(payload)
+            if payload.get("type") in ("ping", "error"):
+                await self._dispatch(payload)
+            else:
+                self._held.append(payload)
+
+    async def _decision(self, payload: dict[str, Any]) -> None:
+        request = DecisionRequest.model_validate(payload)
+        observation = self._observe(request)
         game = await self._notify_state(request.context_id, request.player_id, observation)
-        decision = Decision(request.request_id, request.player_id, decision_payload(request), game)
+        answering = request.request_id
+
+        async def propose(proposal: dict[str, Any]) -> dict[str, Any]:
+            nonlocal answering
+            await self._send(
+                {"type": "decisionSubmitted", "requestId": answering, **proposal}
+            )
+            following = await self._next_round(request)
+            self._observe(following)
+            answering = following.request_id
+            return decision_payload(following)
+
+        decision = Decision(
+            request.request_id, request.player_id, decision_payload(request), game, propose
+        )
         remaining = max(0.001, request.deadline_unix_ms / 1000 - time.time())
         response = await asyncio.wait_for(self.agent.make_decision(decision), timeout=remaining)
         if not isinstance(response, DecisionResponse):
@@ -132,7 +172,7 @@ class AgentClient:
         await self._send(
             {
                 "type": "decisionSubmitted",
-                "requestId": request.request_id,
+                "requestId": answering,
                 **response.model_dump(by_alias=True, exclude_none=True),
             }
         )
@@ -186,6 +226,7 @@ class AgentClient:
             max_size=32 * 1024 * 1024,
         ) as socket:
             self._socket = socket
+            self._held.clear()
             await self._send(
                 {
                     "type": "registerAgent",
@@ -202,6 +243,8 @@ class AgentClient:
             self.registration = RegistrationAccepted.model_validate(first)
             async for raw in socket:
                 await self._dispatch(json.loads(raw))
+                while self._held:
+                    await self._dispatch(self._held.popleft())
         self._socket = None
 
     async def run_forever(
