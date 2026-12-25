@@ -15,6 +15,17 @@ publications. An unknown field therefore raises `ValidationError` instead of bei
 discarded. Extending the wire contract requires updating the model and its compatibility
 fixture before agents can emit the new field.
 
+## Proposing a priority action
+
+An agent built with `AgentConfig(priority_proposals=True)` declares
+`capabilities.priorityProposals` (written only when true). The Engine then lists nothing at a
+priority: `decision.deferred` is true and `decision.actions` holds the pass alone. The agent
+passes, calls `await decision.open(card_instance_id)` to get that card's legal actions, or
+`await decision.list_all()` to get them all, and answers from `decision.actions`. It is asked at
+every priority, also when it can do nothing, so its pass must be quick. The Engine may send the
+full list at any time; `deferred` is then false. Games must be created with
+`recordAnalytics: false`.
+
 The maximal serialization used for compatibility testing lives at
 [`tests/fixtures/agent_manifest_v1_maximal.json`](../tests/fixtures/agent_manifest_v1_maximal.json).
 DeepDeckLearner carries the same fixture while its legacy protocol copy remains in place.
