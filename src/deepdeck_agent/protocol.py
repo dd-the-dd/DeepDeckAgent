@@ -3,7 +3,14 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 
 def _camel(name: str) -> str:
@@ -89,6 +96,27 @@ class AgentCapabilities(ProtocolModel):
     starting_situation_analysis: bool = False
     decision_exploration: bool = False
     stateful_memory: bool = False
+    priority_proposals: bool = False
+    """The agent names the card it wants to play from (`Decision.open`) instead of receiving every
+    legal action."""
+    priority_submissions: bool = False
+    """The agent also states what it wants to do with that card: the Engine checks it, and never
+    lists every action instead."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """These capabilities are written only when used: older servers do not know them."""
+        newer = (
+            "priorityProposals",
+            "priority_proposals",
+            "prioritySubmissions",
+            "priority_submissions",
+        )
+        return {
+            name: value
+            for name, value in handler(self).items()
+            if value or name not in newer
+        }
 
 
 class AgentManifest(ProtocolModel):
@@ -153,6 +181,13 @@ class ObservationDelta(ProtocolModel):
     patch: dict[str, Any]
 
 
+class ObservationUnchanged(ProtocolModel):
+    """A later round of the same priority decision: the game has not moved."""
+
+    kind: Literal["observationUnchanged"]
+    sequence: int
+
+
 class DecisionClock(ProtocolModel):
     """Optional game-clock budget; the Engine remains authoritative."""
 
@@ -174,7 +209,9 @@ class DecisionRequest(ProtocolModel):
     player_id: str
     deadline_unix_ms: int
     clock: DecisionClock | None = None
-    observation_update: FullObservation | ObservationDelta = Field(discriminator="kind")
+    observation_update: FullObservation | ObservationDelta | ObservationUnchanged = Field(
+        discriminator="kind"
+    )
     decision: dict[str, Any]
     observation: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
