@@ -106,8 +106,12 @@ class AgentCapabilities(ProtocolModel):
     @model_serializer(mode="wrap")
     def _omit_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         """These capabilities are written only when used: older servers do not know them."""
-        newer = ("priorityProposals", "priority_proposals")
-        newer += ("prioritySubmissions", "priority_submissions")
+        newer = (
+            "priorityProposals",
+            "priority_proposals",
+            "prioritySubmissions",
+            "priority_submissions",
+        )
         return {
             name: value
             for name, value in handler(self).items()
