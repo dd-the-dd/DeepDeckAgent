@@ -116,15 +116,26 @@ class Decision:
         """Whether legal actions exist that `actions` does not show."""
         return self._propose is not None and self.raw.get("optionsDeferred") is True
 
-    async def open(self, card_instance_id: str) -> bool:
+    @property
+    def refusal(self) -> str | None:
+        """Why the server refused what was opened last (`noLegalAction`, `illegalNumber`, ...)."""
+        said = self.raw.get("refusal")
+        return said if isinstance(said, str) else None
+
+    async def open(self, card_instance_id: str, choices: dict[str, Any] | None = None) -> bool:
         """Replace `actions` by the pass and what this card offers; False when it offers nothing.
 
+        `choices` states what is wanted, and only the actions that agree with it are offered:
+        `decisions` (values by decision id, such as `{"xValue": 3}`), `modes`, `targets` (by slot)
+        and `targetIds`. The server checks them against the rules; `refusal` says what is wrong.
+
         The server ends this after a few refusals or rounds: `actions` is then the usual full list
-        and `deferred` is False.
+        and `deferred` is False. An agent with `prioritySubmissions` is never sent that list.
         """
         if not self.deferred:
             return any(a.card_instance_id == card_instance_id for a in self.actions)
-        await self._ask({"proposal": "open", "cardInstanceId": card_instance_id})
+        stated = {"choices": choices} if choices else {}
+        await self._ask({"proposal": "open", "cardInstanceId": card_instance_id, **stated})
         if self.deferred:
             return self.raw.get("openedCardInstanceId") == card_instance_id
         return any(a.card_instance_id == card_instance_id for a in self.actions)

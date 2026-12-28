@@ -129,3 +129,35 @@ def test_the_capability_is_written_only_when_used() -> None:
     assert "priorityProposals" not in AgentCapabilities().model_dump(by_alias=True, mode="json")
     used = AgentCapabilities(priority_proposals=True).model_dump(by_alias=True, mode="json")
     assert used["priorityProposals"] is True
+
+
+@pytest.mark.asyncio
+async def test_what_is_stated_is_sent_and_its_refusal_read() -> None:
+    refused = asked("d#1", SAME, [PASS], optionsDeferred=True, refusal="illegalNumber")
+    socket = Socket(refused)
+    agent = Opener()
+    seen: list[Any] = []
+
+    async def state_x(decision: Decision) -> Any:
+        choices = {"decisions": {"xValue": 9}}
+        seen.append((await decision.open("bolt", choices), decision.refusal))
+        return decision.choose(decision.actions[-1])
+
+    agent.make_decision = state_x  # type: ignore[method-assign]
+    await client(agent, socket)._decision(asked("d", FULL, [PASS], optionsDeferred=True))
+    assert seen == [(False, "illegalNumber")]
+    assert socket.sent[0]["choices"] == {"decisions": {"xValue": 9}}
+
+
+def test_submitting_declares_both_capabilities() -> None:
+    config = AgentConfig(
+        agent_id="a",
+        name="a",
+        version="1",
+        author="a",
+        formats=("legacy",),
+        priority_submissions=True,
+    )
+    said = config.manifest().model_dump(by_alias=True, mode="json")["capabilities"]
+    assert said["priorityProposals"] is True and said["prioritySubmissions"] is True
+    assert "prioritySubmissions" not in AgentCapabilities().model_dump(by_alias=True, mode="json")

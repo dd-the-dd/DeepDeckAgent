@@ -26,6 +26,11 @@ every priority, also when it can do nothing, so its pass must be quick. The Engi
 full list at any time; `deferred` is then false. Games must be created with
 `recordAnalytics: false`.
 
+`AgentConfig(priority_submissions=True)` goes further: the agent states what it wants to do with
+the card, `await decision.open(card_instance_id, {"decisions": {"xValue": 3}})`, and the Engine
+only checks it. `decision.refusal` says why it does not follow the rules. The Engine never lists
+every action instead, so an agent that settles on nothing passes.
+
 The maximal serialization used for compatibility testing lives at
 [`tests/fixtures/agent_manifest_v1_maximal.json`](../tests/fixtures/agent_manifest_v1_maximal.json).
 DeepDeckLearner carries the same fixture while its legacy protocol copy remains in place.

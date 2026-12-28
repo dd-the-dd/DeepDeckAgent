@@ -93,6 +93,7 @@ class AgentConfig:
     game_sharing: GameSharing = GameSharing.PUBLIC_REPLAY
     stateful_memory: bool = True
     priority_proposals: bool = False
+    priority_submissions: bool = False
 
     def __post_init__(self) -> None:
         for label, value in (
@@ -135,7 +136,8 @@ class AgentConfig:
             capabilities=AgentCapabilities(
                 starting_situation_analysis=True,
                 stateful_memory=self.stateful_memory,
-                priority_proposals=self.priority_proposals,
+                priority_proposals=self.priority_proposals or self.priority_submissions,
+                priority_submissions=self.priority_submissions,
             ),
         )
 

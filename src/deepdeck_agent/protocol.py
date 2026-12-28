@@ -99,14 +99,19 @@ class AgentCapabilities(ProtocolModel):
     priority_proposals: bool = False
     """The agent names the card it wants to play from (`Decision.open`) instead of receiving every
     legal action."""
+    priority_submissions: bool = False
+    """The agent also states what it wants to do with that card: the Engine checks it, and never
+    lists every action instead."""
 
     @model_serializer(mode="wrap")
     def _omit_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """`priorityProposals` is written only when used: older servers do not know it."""
+        """These capabilities are written only when used: older servers do not know them."""
+        newer = ("priorityProposals", "priority_proposals")
+        newer += ("prioritySubmissions", "priority_submissions")
         return {
             name: value
             for name, value in handler(self).items()
-            if value or name not in ("priorityProposals", "priority_proposals")
+            if value or name not in newer
         }
 
 
