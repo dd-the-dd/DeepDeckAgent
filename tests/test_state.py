@@ -57,14 +57,14 @@ def test_merge_patch_does_not_share_patch_values() -> None:
 
 def test_replica_copies_a_full_observation_once(monkeypatch: pytest.MonkeyPatch) -> None:
     copies = 0
-    real_deepcopy = copy.deepcopy
+    real_copy = state.json_copy
 
-    def counting_deepcopy(value: Any) -> Any:
+    def counting_copy(value: Any) -> Any:
         nonlocal copies
         copies += 1
-        return real_deepcopy(value)
+        return real_copy(value)
 
-    monkeypatch.setattr(state, "deepcopy", counting_deepcopy)
+    monkeypatch.setattr(state, "json_copy", counting_copy)
     replica = ObservationReplica()
 
     returned = replica.replace(1, observation())
@@ -84,3 +84,12 @@ def test_agent_changes_never_reach_the_replica() -> None:
 
     assert replica.observation["players"][0]["hand"] == [{"instanceId": "c1"}]
     assert replica.observation["turnNumber"] == 4
+
+
+def test_a_copy_of_json_is_equal_and_independent() -> None:
+    value = {"é": [1, 1.5, True, None, "x", {"deep": [[]]}], "big": 2**80}
+
+    copied = state.json_copy(value)
+    copied["é"][5]["deep"][0].append(1)
+
+    assert value == {"é": [1, 1.5, True, None, "x", {"deep": [[]]}], "big": 2**80}
