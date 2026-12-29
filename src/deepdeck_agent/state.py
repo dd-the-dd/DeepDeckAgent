@@ -1,7 +1,17 @@
 from __future__ import annotations
 
-from copy import deepcopy
+import pickle
 from typing import Any
+
+
+def json_copy(value: Any) -> Any:
+    """An independent copy of decoded JSON.
+
+    The state of a game with hundreds of objects on the stack weighs
+    megabytes, and it is copied at every decision: a round trip through
+    pickle is several times faster than ``copy.deepcopy``.
+    """
+    return pickle.loads(pickle.dumps(value, pickle.HIGHEST_PROTOCOL))
 
 
 def apply_merge_patch(target: Any, patch: Any) -> Any:
@@ -11,7 +21,7 @@ def apply_merge_patch(target: Any, patch: Any) -> Any:
     shared with ``target``, which is never modified.
     """
     if not isinstance(patch, dict):
-        return deepcopy(patch)
+        return json_copy(patch)
     result = dict(target) if isinstance(target, dict) else {}
     for key, value in patch.items():
         if value is None:
@@ -35,7 +45,7 @@ class ObservationReplica:
         the caller's freshly decoded object, so neither can alter the other.
         """
         self.sequence = sequence
-        self.observation = deepcopy(observation)
+        self.observation = json_copy(observation)
         return observation
 
     def apply(self, sequence: int, previous_sequence: int, patch: dict[str, Any]) -> dict[str, Any]:
@@ -45,5 +55,6 @@ class ObservationReplica:
             )
         self.observation = apply_merge_patch(self.observation, patch)
         self.sequence = sequence
-        return deepcopy(self.observation)
+        delivered: dict[str, Any] = json_copy(self.observation)
+        return delivered
 
